@@ -22,7 +22,7 @@ lbsp build-load-run --bsp nucleo-l011 --until 'hello-world done' --timeout 60
 
 | Primitive | On NUCLEO-L011K4 |
 |---|---|
-| UART 0 (and `printf`, `stdin`) | USART2, the ST-LINK virtual COM port (PA2 TX, PA15 RX), 115200 8N1. Reception is polled: bytes arriving while nobody reads can overrun. `stdout` and `stdin` are unbuffered, so that newlib allocates no 1 KiB buffer for them |
+| UART 0 (and `printf`, `stdin`) | USART2, the ST-LINK virtual COM port (PA2 TX, PA15 RX), 115200 8N1. Reception is polled: bytes arriving while nobody reads can overrun. The BSP itself uses no stdio, so an application that does not call it links none of it. One that does gets newlib's: on first use a stream asks the heap for a 1 KiB buffer, and with the default heap, smaller than that, newlib writes it unbuffered instead |
 | LEDs | 0 is the green LED (LD3, PB3) |
 | Button | none: the board's only push-button, B1, is its reset |
 | CPU clock | 32 MHz, HSI16 through the PLL (×4, ÷2), one flash wait state, as the STM32CubeMX project configures it |
@@ -44,11 +44,11 @@ lbsp build-load-run --bsp nucleo-l011 --until 'hello-world done' --timeout 60
 
 | | Size | Holds |
 |---|---|---|
-| Flash | 16 KiB | the image. hello-world takes 13.8 KiB of it, HAL bring-up and newlib's `printf` included |
-| RAM | 2 KiB | data and bss (hello-world: 696 bytes, more than half of it newlib's stdio state), then the heap up to the stack's reserve of 768 bytes (`linker/memory.ld`) |
+| Flash | 16 KiB | the image. hello-world takes 13.3 KiB of it, HAL bring-up and newlib's `printf` included; an application that writes through `bsp_uart_tx` alone and calls no stdio, 7.0 KiB |
+| RAM | 2 KiB | data and bss, then the heap up to the stack's reserve of 768 bytes (`linker/memory.ld`). hello-world's data and bss take 696 bytes, more than half of them newlib's stdio state; without stdio, 200 bytes |
 
-hello-world's heap check asks for 1000 bytes, more than the heap this leaves (about 580 bytes), so
-its report on this board reads `heap: malloc(1000) failed`. An application that needs more heap
+hello-world's heap check asks for 1000 bytes, more than the heap its stdio leaves (about 580 bytes),
+so its report on this board reads `heap: malloc(1000) failed`. An application that needs more heap
 can lower `_Min_Stack_Size` in its own linker script, at the risk of a stack overflow nothing
 detects: the stack then grows into the heap.
 

@@ -3,10 +3,9 @@
  * The vendor-generated main() (Core/Src/main.c) brings the board up: 32 MHz from HSI16 through the
  * PLL, the LED pin and USART2, the ST-LINK virtual COM port. Its USER CODE 2 section then calls
  * bsp_init() and the application. The part has 16 KiB of flash and 2 KiB of RAM, which shapes
- * what follows: no stdio buffers, a small heap-counter table (bsp_cli.py), nothing that is not
- * needed. */
-#include <stdio.h>
-
+ * what follows: nothing here uses newlib's stdio, which only an application that calls it then
+ * links (about 2.4 KiB of flash, 500 bytes of RAM), and the heap-counter table is small
+ * (bsp_cli.py). */
 #include "main.h"
 #include "bsp_api.h"
 #include "bsp_board.h"
@@ -116,9 +115,6 @@ void bsp_delay_ms(uint32_t ms) {
 
 void bsp_init(void) {
     cycle_counter_start();
-    /* newlib would otherwise allocate a buffer of BUFSIZ (1 KiB) for each stream on first use */
-    setvbuf(stdout, NULL, _IONBF, 0);
-    setvbuf(stdin, NULL, _IONBF, 0);
     bsp_heap_usage_reset();
 }
 
@@ -145,7 +141,9 @@ size_t bsp_uart_rx(unsigned port, void *buf, size_t len) {
     return n;
 }
 
-/* newlib's stdout and stdin, overriding the weak ones of Core/Src/syscalls.c */
+/* newlib's stdout and stdin, overriding the weak ones of Core/Src/syscalls.c. On its first use a
+ * stream asks the heap for a buffer of BUFSIZ (1 KiB); with the default heap, smaller than that,
+ * newlib makes it unbuffered instead. */
 int _write(int file, char *ptr, int len) {
     (void)file;
     if (len > 0) bsp_uart_tx(0, ptr, (size_t)len);
