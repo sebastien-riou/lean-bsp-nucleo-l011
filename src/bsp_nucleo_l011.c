@@ -4,13 +4,11 @@
  * PLL, the LED pin and USART2, the ST-LINK virtual COM port. Its USER CODE 2 section then calls
  * bsp_init() and the application. The part has 16 KiB of flash and 2 KiB of RAM, which shapes
  * what follows: nothing here uses newlib's stdio, which only an application that calls it then
- * links (about 2.4 KiB of flash, 500 bytes of RAM), and the heap-counter table is small
- * (bsp_cli.py). */
+ * links (about 2.4 KiB of flash, 500 bytes of RAM), USART2 is on the LL drivers, the BSP's
+ * sources are built for size and the heap-counter table is small (bsp_cli.py). */
 #include "main.h"
 #include "bsp_api.h"
 #include "bsp_board.h"
-
-extern UART_HandleTypeDef huart2;
 
 static const bsp_capabilities_t capabilities = {
     .board_name = "nucleo-l011",
@@ -118,26 +116,31 @@ void bsp_init(void) {
     bsp_heap_usage_reset();
 }
 
-/* ---- UART 0: USART2, the ST-LINK virtual COM port; stdin and stdout too ---- */
+/* ---- UART 0: USART2, the ST-LINK virtual COM port; stdin and stdout too ----
+ * USART2 is on ST's LL drivers (nucleo-l011.ioc), not the HAL: the HAL's UART code is 1.7 KiB
+ * and pulls in libgcc's 64-bit division, half a KiB, for its baud-rate computation. */
 
+/* Returns once the last byte has left the shift register, as HAL_UART_Transmit did: what is
+ * printed just before bsp_reset() is not cut. Bounded by the baud rate. */
 void bsp_uart_tx(unsigned port, const void *buf, size_t len) {
     if (port != 0) return;
     const uint8_t *p = buf;
-    while (len) {
-        uint16_t n = len > 0xFFFFu ? 0xFFFFu : (uint16_t)len;
-        HAL_UART_Transmit(&huart2, (uint8_t *)p, n, HAL_MAX_DELAY);  /* bounded by the baud rate */
-        p += n;
-        len -= n;
+    while (len--) {
+        while (!LL_USART_IsActiveFlag_TXE(USART2)) {
+        }
+        LL_USART_TransmitData8(USART2, *p++);
+    }
+    while (!LL_USART_IsActiveFlag_TC(USART2)) {
     }
 }
 
 /* Polled: what arrives while nobody calls this can overrun the one-byte data register. */
 size_t bsp_uart_rx(unsigned port, void *buf, size_t len) {
     if (port != 0) return 0;
-    if (__HAL_UART_GET_FLAG(&huart2, UART_FLAG_ORE)) __HAL_UART_CLEAR_OREFLAG(&huart2);
+    if (LL_USART_IsActiveFlag_ORE(USART2)) LL_USART_ClearFlag_ORE(USART2);
     uint8_t *p = buf;
     size_t n = 0;
-    while (n < len && __HAL_UART_GET_FLAG(&huart2, UART_FLAG_RXNE)) p[n++] = (uint8_t)(huart2.Instance->RDR & 0xFFu);
+    while (n < len && LL_USART_IsActiveFlag_RXNE(USART2)) p[n++] = LL_USART_ReceiveData8(USART2);
     return n;
 }
 

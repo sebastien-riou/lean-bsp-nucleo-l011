@@ -20,11 +20,12 @@ except ImportError:
 
 ROOT = Path(__file__).resolve().parent
 
-HAL = ['', 'cortex', 'dma', 'exti', 'flash', 'flash_ex', 'flash_ramfunc', 'gpio', 'pwr', 'pwr_ex', 'rcc', 'rcc_ex', 'uart',
-       'uart_ex']
+HAL = ['', 'cortex', 'dma', 'exti', 'flash', 'flash_ex', 'flash_ramfunc', 'gpio', 'pwr', 'pwr_ex', 'rcc', 'rcc_ex']
+LL = ['gpio', 'rcc', 'usart']  # USART2 is on the LL drivers (nucleo-l011.ioc): the HAL's UART code does not fit
 SOURCES = [
     *sorted((ROOT / 'Core' / 'Src').glob('*.c')),
     *(ROOT / 'Drivers' / 'STM32L0xx_HAL_Driver' / 'Src' / f'stm32l0xx_hal{"_" + m if m else ""}.c' for m in HAL),
+    *(ROOT / 'Drivers' / 'STM32L0xx_HAL_Driver' / 'Src' / f'stm32l0xx_ll_{m}.c' for m in LL),
     *sorted((ROOT / 'src').glob('*.c')),
     ROOT / 'startup_stm32l011xx.s',
 ]
@@ -37,12 +38,17 @@ INCLUDE_DIRS = [
     ROOT / 'Drivers' / 'CMSIS' / 'Include',
 ]
 # 2 KiB of RAM: room for 8 live blocks in the heap counter's table (bsp_heap.c), 64 bytes
-DEFINES = ['USE_HAL_DRIVER', 'STM32L011xx', 'LEAN_BSP_HEAP_MAX_BLOCKS=8']
+DEFINES = ['USE_FULL_LL_DRIVER', 'USE_HAL_DRIVER', 'STM32L011xx', 'LEAN_BSP_HEAP_MAX_BLOCKS=8']
+
+# The BSP's own sources (HAL, LL, CMSIS, src/) are built for size: 16 KiB of flash. The application's
+# keep lean-bsp's -Og -g, or its own flags (contract 1.7).
+BOARD_FLAGS = ['-Os']
 
 
 def build(app: dict, target, bdir: Path) -> dict:
     return gcc.build(app, target, bdir, root=ROOT, sources=SOURCES, include_dirs=INCLUDE_DIRS, defines=DEFINES,
-                     linker_script=ROOT / 'linker' / 'default.ld', link_flags=[f'-L{ROOT / "linker"}', *gcc.HEAP_WRAP_FLAGS])
+                     linker_script=ROOT / 'linker' / 'default.ld', link_flags=[f'-L{ROOT / "linker"}', *gcc.HEAP_WRAP_FLAGS],
+                     board_flags=BOARD_FLAGS)
 
 
 BOARD = board.Board(
